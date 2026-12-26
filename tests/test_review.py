@@ -1,0 +1,152 @@
+import io
+import json
+import os
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import run_review as runner
+from summary import render
+
+BASE, HEAD, UPDATED = "1" * 40, "2" * 40, "3" * 40
+REPO = "Example/synthetic"
+
+
+def event(action="opened", head=HEAD):
+    return {"repository": {"id": 100, "full_name": REPO, "private": False}, "action": action,
+            "pull_request": {"base": {"repo": {"id": 100, "private": False}, "sha": BASE},
+                             "head": {"repo": {"id": 100, "private": False}, "sha": head}}}
+
+
+def documents(base=BASE, head=HEAD, *, outcome="SUCCESS_WITH_FINDINGS", incomplete=False):
+    poison = 'f|@target/[x](https://invalid.example)<img>.rs\n::error::'
+    index = {"schema": "csb-local-review-v1", "generated_by": {"name": "csb", "version": "0.2.0-rc.5"},
+             "baseline": base, "proposal": head, "incomplete": incomplete,
+             "coverage": {**dict.fromkeys(("indexed", "failed", "excluded", "deferred", "unsupported"), 0),
+                          "indexed": 3, "enumeration_complete": True}}
+    review = {"schema": index["schema"], "baseline": base, "proposal": head,
+              "files": [{"path": poison, "notes": ["untouched-secret-sentinel"]}], "architecture": {
+                  "before": [{"path": "core.rs", "oid": "a"}, {"path": "old.rs", "oid": "b"}],
+                  "after": [{"path": "core.rs", "oid": "c"}, {"path": "new.rs", "oid": "d"},
+                            {"path": poison, "oid": "e"}],
+                  "edges": [{"from": "core.rs", "to": "old.rs", "status": "removed", "name": "old"},
+                            {"from": "core.rs", "to": "new.rs", "status": "added", "name": "new"}]}}
+    canonical = {"selected_baseline": base, "effective_baseline": base, "proposal": head,
+                 "outcome": outcome, "findings": [{"claim": "branch_or_loop_syntax_changed", "evidence": [poison]},
+                                                  {"claim": "signature_changed"}]}
+    return index, review, canonical
+
+
+class ReviewTests(unittest.TestCase):
+    def select(self, data, event_name="pull_request"):
+        return runner.select(event_name, "https://github.com", REPO, data)
+
+    def test_open_synchronize_reopen_pin_event_commits(self):
+        for action, head in (("opened", HEAD), ("synchronize", UPDATED), ("reopened", UPDATED)):
+            self.assertEqual(self.select(event(action, head)), runner.Comparison(REPO, BASE, head))
+        for invalid in ("refs/heads/main", "--upload-pack=bad", "a" * 39, "ab\n"):
+            with self.assertRaises(runner.ReviewError):
+                self.select(event(head=invalid))
+        with self.assertRaises(runner.ReviewError):
+            self.select(event(), "pull_request_target")
+
+    def test_private_and_fork_fail_before_engine_execution(self):
+        def must_not_run(*args):
+            self.fail("An excluded PR reached the engine")
+        data = event()
+        data["pull_request"]["head"]["repo"]["id"] = 99
+        code, text = self.run_event(data, must_not_run)
+        self.assertEqual(code, 0)
+        self.assertIn("Fork pull requests are not reviewed", text)
+        data["repository"]["private"] = True
+        code, text = self.run_event(data, must_not_run)
+        self.assertEqual(code, 0)
+        self.assertIn("qualified public scope", text)
+        data = event()
+        data["pull_request"]["base"]["repo"]["id"] = 99
+        code, text = self.run_event(data, must_not_run)
+        self.assertEqual(code, 1)
+        self.assertIn("Review failed", text)
+
+    def test_summary_is_bounded_and_does_not_copy_attacker_markdown(self):
+        text, failed = render(*documents(), BASE, HEAD)
+        self.assertFalse(failed)
+        for expected in (BASE, HEAD, "**Added (2):**", "**Removed (1):**", "**Modified (1):**",
+                         "**Added relations (1):**", "**Removed relations (1):**", "Branch or loop syntax changed",
+                         "interfaces changed", "not runtime-verified", "label omitted"):
+            self.assertIn(expected, text)
+        for forbidden in ("untouched-secret-sentinel", "https://invalid.example", "@target", "<img>", "::error::"):
+            self.assertNotIn(forbidden, text)
+        with self.assertRaises(ValueError):
+            render(*documents(), BASE, UPDATED)
+
+    def test_no_change_unsupported_incomplete_and_failure_are_distinct(self):
+        for outcome, expected, failed in (
+            ("SUCCESS_NO_FINDINGS", "no static findings", False), ("LIMITED", "Incomplete coverage", False),
+            ("UNSUPPORTED", "Unsupported input", False), ("PARTIAL_FAILURE", "Partial engine failure", True),
+            ("FAILED", "Review failed", True),
+        ):
+            docs = documents(outcome=outcome)
+            docs[1]["architecture"].update(before=[], after=[], edges=[])
+            docs[2]["findings"] = []
+            text, code = render(*docs, BASE, HEAD)
+            self.assertIn(expected, text)
+            self.assertEqual(failed, code)
+            self.assertIn("**Added relations (0):**", text)
+
+    def test_real_process_deadline_and_engine_failure_clean_temporary_data(self):
+        for args, phrase in ((["import time; time.sleep(20)"], "timed out"),
+                             (["raise SystemExit(23)"], "failed;")):
+            roots = []
+
+            def analyze(root, _selected, _machine):
+                roots.append(root)
+                (root / "temporary-source").write_text("synthetic")
+                runner.execute([sys.executable, "-c", *args], directory=root, env={},
+                               timeout=0.2 if "time" in args[0] else 5, stage="Engine")
+                self.fail("Engine failure not propagated")
+
+            code, text = self.run_event(event(), analyze)
+            self.assertEqual(code, 1)
+            self.assertIn(phrase, text)
+            self.assertTrue(roots and not roots[0].exists())
+            self.assertNotIn("Architecture changes", text)
+
+    def test_cleanup_on_success_uses_new_head(self):
+        roots = []
+
+        def analyze(root, selected, _machine):
+            roots.append(root)
+            return documents(selected.base, selected.head)
+
+        code, text = self.run_event(event("synchronize", UPDATED), analyze)
+        self.assertEqual(code, 0)
+        self.assertIn(UPDATED, text)
+        self.assertNotIn(HEAD, text)
+        self.assertTrue(roots and not roots[0].exists())
+
+    def test_review_pack_rejects_unsafe_names_and_unexpected_members(self):
+        for name in ("../index.json", "/index.json", "source.txt", "index.json"):
+            stream = io.BytesIO()
+            with tarfile.open(fileobj=stream, mode="w:") as archive:
+                member = tarfile.TarInfo(name)
+                member.size = 2
+                archive.addfile(member, io.BytesIO(b"{}"))
+            stream.seek(0)
+            with self.assertRaises(runner.ReviewError):
+                runner.read_report(stream)
+
+    def run_event(self, data, analyze):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "event.json"
+            path.write_text(json.dumps(data))
+            out = io.StringIO()
+            env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_EVENT_NAME": "pull_request",
+                   "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": REPO}
+            with patch.object(sys, "platform", "linux"), patch.object(runner.platform, "machine", return_value="x86_64"):
+                with patch.object(os, "getuid", return_value=1000), patch.object(sys, "stderr", io.StringIO()):
+                    code = runner.entry(out, env, analyze, render)
+            return code, out.getvalue()

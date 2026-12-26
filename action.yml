@@ -1,0 +1,14 @@
+name: CodeShouldBehave Architecture Review
+description: Review architecture and inferred behaviour changes in Rust pull requests without a hosted backend.
+author: SSC-SDE
+branding:
+  icon: git-pull-request
+  color: blue
+runs:
+  using: composite
+  steps:
+    - name: Compare architecture in isolated RC5 engine
+      shell: bash
+      env:
+        CSB_ACTION_DIR: ${{ github.action_path }}
+      run: /usr/bin/python3 -IB "$CSB_ACTION_DIR/run_review.py"
