@@ -61,7 +61,10 @@ def render(index, review, canonical, base, head):
     if index["incomplete"] and outcome.startswith("SUCCESS_"):
         state = OUTCOMES["LIMITED"]
     architecture = review["architecture"]
-    before, after = ({row["path"]: row["oid"] for row in architecture[key]} for key in ("before", "after"))
+    before, after = (
+        {row["path"]: row["oid"] for row in architecture[key] if row["path"].endswith(".rs")}
+        for key in ("before", "after")
+    )
     edges = {status: [] for status in ("retained", "added", "removed", "unknown")}
     for row in architecture["edges"]:
         edges[row["status"]].append((row["from"], row["to"], row["name"]))
@@ -83,7 +86,8 @@ def render(index, review, canonical, base, head):
         "### Dependency changes", "",
         f"- **Added relations ({len(edges['added'])}):** {sample(edges['added'], relationship)}",
         f"- **Removed relations ({len(edges['removed'])}):** {sample(edges['removed'], relationship)}",
-        f"- **Retained relations:** {len(edges['retained'])}. **Uncertain relations:** {len(edges['unknown'])}.",
+        f"- **Uncertain relations ({len(edges['unknown'])}):** {sample(edges['unknown'], relationship)}",
+        f"- **Retained relations:** {len(edges['retained'])}.",
         "- A changed static relationship is represented as removal and addition when both sides are resolved.",
         "", "### Behavioural implications · inferred, not runtime-verified", "",
     ]

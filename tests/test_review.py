@@ -22,7 +22,7 @@ def event(action="opened", head=HEAD):
 
 
 def documents(base=BASE, head=HEAD, *, outcome="SUCCESS_WITH_FINDINGS", incomplete=False):
-    poison = 'f|@target/[x](https://invalid.example)<img>.rs\n::error::'
+    poison = 'f|@target/[x](https://invalid.example)<img>\n::error::.rs'
     index = {"schema": "csb-local-review-v1", "generated_by": {"name": "csb", "version": "0.2.0-rc.5"},
              "baseline": base, "proposal": head, "incomplete": incomplete,
              "coverage": {**dict.fromkeys(("indexed", "failed", "excluded", "deferred", "unsupported"), 0),
