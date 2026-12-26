@@ -36,7 +36,8 @@ def documents(base=BASE, head=HEAD, *, outcome="SUCCESS_WITH_FINDINGS", incomple
                             {"from": "core.rs", "to": "new.rs", "status": "added", "name": "new"}]}}
     canonical = {"selected_baseline": base, "effective_baseline": base, "proposal": head,
                  "outcome": outcome, "findings": [{"claim": "branch_or_loop_syntax_changed", "evidence": [poison]},
-                                                  {"claim": "signature_changed"}]}
+                                                  {"claim": "signature_changed",
+                                                   "evidence": [{"path": "core.rs"}]}]}
     return index, review, canonical
 
 
@@ -82,6 +83,17 @@ class ReviewTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
         with self.assertRaises(ValueError):
             render(*documents(), BASE, UPDATED)
+
+    def test_comment_only_edit_is_not_a_modified_component(self):
+        docs = documents(outcome="SUCCESS_NO_FINDINGS")
+        before = {"path": "core.rs", "oid": "a", "definitions": ["dispatch"], "calls": []}
+        docs[1]["architecture"].update(before=[before], after=[dict(before, oid="b")], edges=[])
+        docs[2]["findings"] = []
+        text, failed = render(*docs, BASE, HEAD)
+        self.assertFalse(failed)
+        self.assertIn("**Modified (0):**", text)
+        self.assertIn("**Other content edits:** 1 files", text)
+        self.assertNotIn("compatibility", text)
 
     def test_no_change_unsupported_incomplete_and_failure_are_distinct(self):
         for outcome, expected, failed in (

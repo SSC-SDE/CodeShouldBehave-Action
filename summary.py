@@ -14,6 +14,7 @@ OUTCOMES = {
     "FAILED": "Review failed · no reliable conclusions",
     "PARTIAL_FAILURE": "Partial engine failure · review required",
 }
+DECLARATIONS = frozenset(("signature_changed", "visibility_changed", "declaration_modified", "module_modified"))
 BEHAVIOUR = {
     "branch_or_loop_syntax_changed": "Branch or loop syntax changed. Check which inputs reach an affected path.",
     "return_syntax_changed": "A return changed. Verify caller-visible outcomes and early exits.",
@@ -62,15 +63,25 @@ def render(index, review, canonical, base, head):
         state = OUTCOMES["LIMITED"]
     architecture = review["architecture"]
     before, after = (
-        {row["path"]: row["oid"] for row in architecture[key] if row["path"].endswith(".rs")}
+        {row["path"]: row for row in architecture[key] if row["path"].endswith(".rs")}
         for key in ("before", "after")
     )
     edges = {status: [] for status in ("retained", "added", "removed", "unknown")}
     for row in architecture["edges"]:
         edges[row["status"]].append((row["from"], row["to"], row["name"]))
     added, removed = after.keys() - before.keys(), before.keys() - after.keys()
-    modified = [item for item in before.keys() & after.keys() if before[item] != after[item]]
     findings = {row["claim"] for row in canonical["findings"]}
+    declared = {item["path"] for row in canonical["findings"] if row["claim"] in DECLARATIONS
+                for item in row["evidence"]}
+    modified, content_only = [], 0
+    for item in before.keys() & after.keys():
+        old, new = before[item], after[item]
+        if old["oid"] == new["oid"]:
+            continue
+        if item in declared or any(set(old[key]) != set(new[key]) for key in ("definitions", "calls")):
+            modified.append(item)
+        else:
+            content_only += 1
     observed_edges = len(edges["added"]) + len(edges["removed"])
     lines = [
         "## CodeShouldBehave · Architecture review", "", f"**{state}.**", "",
@@ -82,7 +93,8 @@ def render(index, review, canonical, base, head):
         f"| {sample(before, file_label)} | {sample(after, file_label)} |", "",
         f"- **Added{' candidates' if incomplete else ''} ({len(added)}):** {sample(added, file_label)}",
         f"- **Removed{' candidates' if incomplete else ''} ({len(removed)}):** {sample(removed, file_label)}",
-        f"- **Modified ({len(modified)}):** {sample(modified, file_label)}", "",
+        f"- **Modified ({len(modified)}):** {sample(modified, file_label)}",
+        f"- **Other content edits:** {content_only} files with no observed component shape change.", "",
         "### Dependency changes", "",
         f"- **Added relations ({len(edges['added'])}):** {sample(edges['added'], relationship)}",
         f"- **Removed relations ({len(edges['removed'])}):** {sample(edges['removed'], relationship)}",
@@ -99,7 +111,7 @@ def render(index, review, canonical, base, head):
     lines.extend(f"- {text}" for text in behaviour)
     lines.extend(("", "### Architectural risks", ""))
     risks = []
-    if findings.intersection(("signature_changed", "visibility_changed", "declaration_modified", "module_modified")):
+    if findings & DECLARATIONS:
         risks.append("Declared structure or interfaces changed. Check compatibility for affected callers.")
     if observed_edges or edges["unknown"]:
         risks.append("Changed or uncertain static coupling. Verify dependency direction, ordering and failure behaviour manually.")
