@@ -4,7 +4,7 @@ Review architectural changes in Rust pull requests directly in GitHub. See befor
 
 ## Install
 
-Save as `.github/workflows/architecture-review.yml` in a **public** GitHub.com repository. This example targets the first release (`v0.1.0`); use it after that release is available. For an immutable integration, substitute the full commit listed on the release page for the tag.
+Save as `.github/workflows/architecture-review.yml` in a **public** GitHub.com repository. The example pins [v0.1.0](https://github.com/SSC-SDE/CodeShouldBehave-Action/releases/tag/v0.1.0) by full commit.
 
 ```yaml
 name: Architecture review
@@ -20,16 +20,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - uses: SSC-SDE/CodeShouldBehave-Action@v0.1.0
+      - uses: SSC-SDE/CodeShouldBehave-Action@ba32727b6a311d99e41972381a73e8fa8a0496c6 # v0.1.0
 ```
 
 Open the PR's **Checks** tab, select the architecture review workflow, then open **Summary**. Findings are advisory and don't fail the job. Unsupported or incomplete coverage is labelled; an engine, containment or integrity failure fails the step. No checkout, API key, account, write permission, repository secrets, service or database setup is needed. Do not use `pull_request_target` or mark this advisory workflow as a required merge check.
+
+[GitHub Marketplace](https://github.com/marketplace/actions/codeshouldbehave-architecture-review) · [Synthetic PR](https://github.com/SSC-SDE/CodeShouldBehave-Action/pull/1) · [Rendered review screenshot](https://github.com/SSC-SDE/CodeShouldBehave-Action/releases/download/v0.1.0/csb-marketplace-action-review.png)
 
 ### Scope and runner requirements
 
 - GitHub.com public, same-repository PRs only. Cross-repository forks and private PRs are skipped, not silently passed as reviewed. GitHub can also withhold runs for merge conflicts or pending workflow permissions. Review trigger permissions and protect workflow files in your repository.
 - The comparison is the two exact event snapshots, **not** a merge-base comparison or GitHub's synthetic merge commit. If the base diverged, the result can include changes introduced on the base side that are not present on the PR branch.
-- Intended platforms: standard GitHub-hosted Ubuntu Linux AMD64 (`ubuntu-24.04`) and ARM64 (`ubuntu-24.04-arm`). A compatible **trusted, disposable** Linux self-hosted runner needs Python 3, Git, native architecture, non-root job user and the local Docker Engine socket. It is not separately qualified. No macOS, Windows, GitHub Enterprise Server, remote/rootless Docker or emulated platform support is claimed.
+- Verified on standard GitHub-hosted Ubuntu Linux AMD64 (`ubuntu-24.04`) and ARM64 (`ubuntu-24.04-arm`). A compatible **trusted, disposable** Linux self-hosted runner needs Python 3, Git, native architecture, non-root job user and the local Docker Engine socket. It is not separately qualified. No macOS, Windows, GitHub Enterprise Server, remote/rootless Docker or emulated platform support is claimed.
 - Rust static analysis only. RC5 is bounded (150 changed paths, 512 KiB per Git blob plus other engine limits). The Action limits fetch time, object-pack size, engine resources and summary samples. It never asserts runtime behaviour, semantic equivalence or full coverage. Unsupported and unresolved constructs can hide changes.
 
 ### Privacy and cost
