@@ -43,6 +43,11 @@ def relationship(edge):
     return f"{file_label(source)} → {file_label(destination)} ({label(name, LABEL)})"
 
 
+def was_observed(side, edge):
+    source, target, name = edge
+    return name in side.get(source, {}).get("calls", ()) and name in side.get(target, {}).get("definitions", ())
+
+
 def render(index, review, canonical, base, head):
     if (index["schema"] != "csb-local-review-v1" or review["schema"] != index["schema"]
             or index["generated_by"] != {"name": "csb", "version": "0.2.0-rc.5"}
@@ -66,9 +71,17 @@ def render(index, review, canonical, base, head):
         {row["path"]: row for row in architecture[key] if row["path"].endswith(".rs")}
         for key in ("before", "after")
     )
-    edges = {status: [] for status in ("retained", "added", "removed", "unknown")}
+    edges = {status: [] for status in ("retained", "added", "removed", "unknown", "added_candidate", "removed_candidate")}
     for row in architecture["edges"]:
-        edges[row["status"]].append((row["from"], row["to"], row["name"]))
+        edge = row["from"], row["to"], row["name"]
+        if not edge[0].endswith(".rs") or not edge[1].endswith(".rs"):
+            continue
+        status = row["status"]
+        if status == "unknown":
+            old, new = was_observed(before, edge), was_observed(after, edge)
+            if old != new:
+                status = "added_candidate" if new else "removed_candidate"
+        edges[status].append(edge)
     added, removed = after.keys() - before.keys(), before.keys() - after.keys()
     findings = {row["claim"] for row in canonical["findings"]}
     declared = {item["path"] for row in canonical["findings"] if row["claim"] in DECLARATIONS
@@ -98,9 +111,10 @@ def render(index, review, canonical, base, head):
         "### Dependency changes", "",
         f"- **Added relations ({len(edges['added'])}):** {sample(edges['added'], relationship)}",
         f"- **Removed relations ({len(edges['removed'])}):** {sample(edges['removed'], relationship)}",
-        f"- **Uncertain relations ({len(edges['unknown'])}):** {sample(edges['unknown'], relationship)}",
-        f"- **Retained relations:** {len(edges['retained'])}.",
-        "- A changed static relationship is represented as removal and addition when both sides are resolved.",
+        f"- **Added candidates ({len(edges['added_candidate'])}):** {sample(edges['added_candidate'], relationship)}",
+        f"- **Removed candidates ({len(edges['removed_candidate'])}):** {sample(edges['removed_candidate'], relationship)}",
+        f"- **Other uncertain relations ({len(edges['unknown'])}):** {sample(edges['unknown'], relationship)}",
+        f"- **Retained relations:** {len(edges['retained'])}. Static name matches are not verified runtime calls.",
         "", "### Behavioural implications · inferred, not runtime-verified", "",
     ]
     behaviour = [text for claim, text in BEHAVIOUR.items() if claim in findings]
@@ -113,7 +127,7 @@ def render(index, review, canonical, base, head):
     risks = []
     if findings & DECLARATIONS:
         risks.append("Declared structure or interfaces changed. Check compatibility for affected callers.")
-    if observed_edges or edges["unknown"]:
+    if observed_edges or any(edges[k] for k in ("added_candidate", "removed_candidate", "unknown")):
         risks.append("Changed or uncertain static coupling. Verify dependency direction, ordering and failure behaviour manually.")
     if incomplete:
         risks.append("Coverage gaps can hide additional changes; review unsupported, unresolved or failed areas manually.")

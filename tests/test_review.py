@@ -84,6 +84,22 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             render(*documents(), BASE, UPDATED)
 
+    def test_one_sided_static_evidence_stays_a_candidate(self):
+        docs = documents(incomplete=True)
+        graph = docs[1]["architecture"]
+        graph["before"][0]["calls"] = ["old"]
+        graph["before"][1]["definitions"] = ["old"]
+        graph["after"][0]["calls"] = ["new"]
+        graph["after"][1]["definitions"] = ["new"]
+        for row in graph["edges"]:
+            row["status"] = "unknown"
+        text, failed = render(*docs, BASE, HEAD)
+        self.assertFalse(failed)
+        self.assertIn("**Added candidates (1):** `core.rs` → `new.rs`", text)
+        self.assertIn("**Removed candidates (1):** `core.rs` → `old.rs`", text)
+        self.assertIn("**Added relations (0):**", text)
+        self.assertIn("**Removed relations (0):**", text)
+
     def test_comment_only_edit_is_not_a_modified_component(self):
         docs = documents(outcome="SUCCESS_NO_FINDINGS")
         before = {"path": "core.rs", "oid": "a", "definitions": ["dispatch"], "calls": []}
