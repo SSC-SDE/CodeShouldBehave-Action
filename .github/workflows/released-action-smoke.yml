@@ -1,0 +1,25 @@
+name: Published Action smoke
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions: {}
+concurrency:
+  group: csb-${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: SSC-SDE/CodeShouldBehave-Action@ba32727b6a311d99e41972381a73e8fa8a0496c6 # v0.1.0
+      - name: Probe Markdown diagram rendering (synthetic only)
+        shell: bash
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ### Synthetic Mermaid rendering probe
+
+          ```mermaid
+          graph LR
+            Before --> After
+          ```
+          EOF
