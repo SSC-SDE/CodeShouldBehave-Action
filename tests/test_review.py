@@ -23,7 +23,7 @@ def event(action="opened", head=HEAD):
 
 def documents(base=BASE, head=HEAD, *, outcome="SUCCESS_WITH_FINDINGS", incomplete=False):
     poison = 'f|@target/[x](https://invalid.example)<img>\n::error::.rs'
-    index = {"schema": "csb-local-review-v1", "generated_by": {"name": "csb", "version": "0.2.0-rc.5"},
+    index = {"schema": "csb-local-review-v1", "generated_by": {"name": "csb", "version": "0.2.0-rc.6"},
              "baseline": base, "proposal": head, "incomplete": incomplete,
              "coverage": {**dict.fromkeys(("indexed", "failed", "excluded", "deferred", "unsupported"), 0),
                           "indexed": 3, "enumeration_complete": True}}
@@ -35,8 +35,9 @@ def documents(base=BASE, head=HEAD, *, outcome="SUCCESS_WITH_FINDINGS", incomple
                   "edges": [{"from": "core.rs", "to": "old.rs", "status": "removed", "name": "old"},
                             {"from": "core.rs", "to": "new.rs", "status": "added", "name": "new"}]}}
     canonical = {"selected_baseline": base, "effective_baseline": base, "proposal": head,
-                 "outcome": outcome, "findings": [{"claim": "branch_or_loop_syntax_changed", "evidence": [poison]},
-                                                  {"claim": "signature_changed",
+                 "outcome": outcome, "findings": [{"claim": "branch_or_loop_syntax_changed", "classification": "VERIFIED",
+                                                   "evidence": [{"path": poison}]},
+                                                  {"claim": "signature_changed", "classification": "VERIFIED",
                                                    "evidence": [{"path": "core.rs"}]}]}
     return index, review, canonical
 
@@ -76,8 +77,8 @@ class ReviewTests(unittest.TestCase):
         text, failed = render(*documents(), BASE, HEAD)
         self.assertFalse(failed)
         for expected in (BASE, HEAD, "**Added (2):**", "**Removed (1):**", "**Modified (1):**",
-                         "**Added relations (1):**", "**Removed relations (1):**", "Branch or loop syntax changed",
-                         "interfaces changed", "not runtime-verified", "label omitted"):
+                         "**Added relations (1):**", "**Removed relations (1):**", "A branch or loop changed",
+                         "Function signature changed", "Not determined", "label omitted"):
             self.assertIn(expected, text)
         for forbidden in ("untouched-secret-sentinel", "https://invalid.example", "@target", "<img>", "::error::"):
             self.assertNotIn(forbidden, text)
@@ -97,8 +98,8 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(failed)
         self.assertIn("**Added candidates (1):** `core.rs` → `new.rs`", text)
         self.assertIn("**Removed candidates (1):** `core.rs` → `old.rs`", text)
-        self.assertIn("**Added relations (0):**", text)
-        self.assertIn("**Removed relations (0):**", text)
+        self.assertNotIn("**Added relations", text)
+        self.assertNotIn("**Removed relations", text)
 
     def test_comment_only_edit_is_not_a_modified_component(self):
         docs = documents(outcome="SUCCESS_NO_FINDINGS")
@@ -107,8 +108,9 @@ class ReviewTests(unittest.TestCase):
         docs[2]["findings"] = []
         text, failed = render(*docs, BASE, HEAD)
         self.assertFalse(failed)
-        self.assertIn("**Modified (0):**", text)
-        self.assertIn("**Other content edits:** 1 files", text)
+        self.assertNotIn("**Modified", text)
+        self.assertIn("Other content edits: 1", text)
+        self.assertNotIn("### Review focus", text)
         self.assertNotIn("compatibility", text)
 
     def test_no_change_unsupported_incomplete_and_failure_are_distinct(self):
@@ -123,7 +125,43 @@ class ReviewTests(unittest.TestCase):
             text, code = render(*docs, BASE, HEAD)
             self.assertIn(expected, text)
             self.assertEqual(failed, code)
-            self.assertIn("**Added relations (0):**", text)
+            self.assertEqual("No change detected" in text, outcome == "SUCCESS_NO_FINDINGS")
+
+    def test_guard_details_are_collapsed_and_pinned_to_verified_symbols(self):
+        docs = documents(incomplete=True)
+        record = ("<div class='trace' data-entry='submit' data-target='save' data-condition='!valid(x)' "
+                  "data-exit='Err(Blank)' data-blank='true' data-old='()' data-new='Ok(())' data-receiver=''>")
+        docs[0]["guard_record"] = record
+        for finding in docs[2]["findings"]:
+            finding["evidence"][0]["symbol"] = "core.rs::function_item:submit:1:0"
+        text, _ = render(*docs, BASE, HEAD)
+        self.assertIn("Blank input no longer reaches `save`", text)
+        self.assertIn("now returns a `Result`", text)
+        self.assertIn("Incomplete coverage", text.split("<details>")[0])
+        self.assertEqual(text.count("<details>"), text.count("</details>"))
+        self.assertNotIn("<details open", text)
+        self.assertIn("\n\n```mermaid\nsequenceDiagram", text)
+        self.assertIn("\n```\n\n</details>", text)
+        self.assertIn("Nonblank input", text)
+        self.assertNotIn("!valid(x)", text)
+        for unsafe in ("save\nend", "save`@org", "save;click", "save</details>"):
+            docs[0]["guard_record"] = record.replace("save", unsafe)
+            self.assertNotIn("```mermaid", render(*docs, BASE, HEAD)[0])
+        docs[0]["guard_record"] = record
+        docs[2]["findings"][0]["classification"] = "UNKNOWN"
+        self.assertNotIn("```mermaid", render(*docs, BASE, HEAD)[0])
+
+    def test_links_require_the_current_repository_and_revision(self):
+        url = f"https://example.github.io/synthetic/reports/{HEAD}/"
+        for candidate in (url.replace(HEAD, BASE), url + ")\n@org", url.replace("example.", "other."), ""):
+            text, _ = render(*documents(), BASE, HEAD, REPO, candidate)
+            self.assertNotIn("Open interactive report", text)
+            self.assertIn(f"/compare/{BASE}..{HEAD}", text)
+        text, _ = render(*documents(), BASE, HEAD, REPO, url)
+        self.assertIn(f"[Open interactive report →]({url})", text)
+        self.assertNotIn("/compare/", text)
+        failed, _ = render(*documents(outcome="FAILED"), BASE, HEAD, REPO, url)
+        self.assertNotIn(url, failed)
 
     def test_real_process_deadline_and_engine_failure_clean_temporary_data(self):
         for args, phrase in ((["import time; time.sleep(20)"], "timed out"),

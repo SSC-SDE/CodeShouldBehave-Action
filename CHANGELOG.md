@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Lead with build-time and runtime changes and a review question. Expand perspectives, supported before/after sequences, architecture and coverage as needed.
+- Compare exact commits by default, or link to an existing revision-specific GitHub Pages report with `report-url`.
+- Use the pinned CodeShouldBehave `v0.2.0-rc.6` engine. No new workflow permissions or report uploads.
+
 ## 0.1.0
 
 - First experimental GitHub Action for public, same-repository Rust pull requests.

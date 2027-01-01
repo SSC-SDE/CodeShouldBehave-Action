@@ -19,11 +19,11 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from summary import render
 
-VERSION = "0.2.0-rc.5"
+VERSION = "0.2.0-rc.6"
 IMAGE = "ghcr.io/ssc-sde/csb@sha256:"
 PLATFORMS = {
-    "x86_64": ("amd64", "1a78e6b06e57c45023cae389895d8f7db4bb913718f46ddadd4d66ce9aaccfe9"),
-    "aarch64": ("arm64", "5d7d6f13e3e0e46fb8f51af4957ad824f2583eb0d327a1a5681da9cc0673d333"),
+    "x86_64": ("amd64", "96f01a840a7acc8240d18fb01ea156b99788f0bfd82873dcdacd2b1c8f7e836b"),
+    "aarch64": ("arm64", "7d351e90a50fcd0013b773568ca4ca5c4cc96101ac2cc761e66d3ab40dd4f888"),
 }
 HASH = re.compile(r"[0-9a-f]{40}")
 SLUG = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}")
@@ -41,7 +41,9 @@ csb review --repo /repo --base "$1" --head "$2" --allow-dirty \
 case "$status" in 0|1) ;; *) exit "$status";; esac
 csb verify --dir /tmp/review > /dev/null
 cd /tmp/review
-exec tar -cf - index.json review.json canonical.json
+# Only the bounded hero metadata, never the HTML document or source panels.
+head -c 1048576 index.html | grep -o "<div class='trace' [^>]*>" | head -n 1 | head -c 1024 > trace.txt
+exec tar -cf - index.json review.json canonical.json trace.txt
 '''
 
 
@@ -124,13 +126,17 @@ def read_report(stream):
     result = {}
     with tarfile.open(fileobj=stream, mode="r:") as archive:
         for member in archive:
-            if (member.name not in FILES or member.name in result or not member.isfile()
-                    or member.size > MIB):
+            if (member.name not in (*FILES, "trace.txt") or member.name in result or not member.isfile()
+                    or member.size > (1024 if member.name == "trace.txt" else MIB)):
                 raise ReviewError("The engine report exceeded its allowed format or size.")
             with archive.extractfile(member) as data:
-                result[member.name] = json.load(data)
-    if result.keys() != set(FILES):
+                if member.name == "trace.txt":
+                    result[member.name] = data.read().decode("utf-8", "replace").rstrip("\n")
+                else:
+                    result[member.name] = json.load(data)
+    if result.keys() != set((*FILES, "trace.txt")):
         raise ReviewError("The engine did not produce a complete report envelope.")
+    result["index.json"]["guard_record"] = result["trace.txt"]
     return tuple(result[name] for name in FILES)
 
 
@@ -142,7 +148,7 @@ def analyze(root, selected, machine):
            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
     docker = ["docker", "--host", "unix:///var/run/docker.sock"]
     execute(docker + ["pull", "--platform", f"linux/{arch}", image], directory=root, env=env,
-            timeout=80, stage="Pulling the digest-pinned RC5 engine")
+            timeout=80, stage="Pulling the digest-pinned RC6 engine")
     repo = acquire(root, selected, env)
     name = "csb-review-" + uuid.uuid4().hex
     run = docker + ["run", "--pull=never", "--rm", "--name", name, "--platform", f"linux/{arch}",
@@ -155,7 +161,7 @@ def analyze(root, selected, machine):
     try:
         with tempfile.TemporaryFile(dir=root) as report:
             execute(run, directory=root, env=env, timeout=85, stdout=report, max_bytes=4 * MIB,
-                    stage="Isolated RC5 review or integrity verification")
+                    stage="Isolated RC6 review or integrity verification")
             report.seek(0)
             return read_report(report)
     finally:
@@ -180,7 +186,8 @@ def entry(output, env, analyze_review, render_summary):
         # Use /tmp as a safe Docker mount source: cannot be a caller-controlled mount spec.
         with tempfile.TemporaryDirectory(prefix="csb-action-", dir="/tmp") as tmp:
             index, report, canonical = analyze_review(Path(tmp), selected, machine)
-            text, failed = render_summary(index, report, canonical, selected.base, selected.head)
+            text, failed = render_summary(index, report, canonical, selected.base, selected.head,
+                                          selected.repository, env.get("CSB_REPORT_URL", ""))
         output.write(text)
         return int(failed)
     except ReviewError as exc:

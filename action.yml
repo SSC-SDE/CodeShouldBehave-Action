@@ -4,11 +4,17 @@ author: SSC-SDE
 branding:
   icon: git-pull-request
   color: blue
+inputs:
+  report-url:
+    description: Optional existing GitHub Pages report for this repository and exact head SHA. No report is uploaded.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
-    - name: Compare architecture in isolated RC5 engine
+    - name: Compare architecture in isolated RC6 engine
       shell: bash
       env:
         CSB_ACTION_DIR: ${{ github.action_path }}
+        CSB_REPORT_URL: ${{ inputs.report-url }}
       run: /usr/bin/python3 -IB "$CSB_ACTION_DIR/run_review.py"

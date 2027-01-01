@@ -27,12 +27,18 @@ Open the PR's **Checks** tab, select the architecture review workflow, then open
 
 [GitHub Marketplace](https://github.com/marketplace/actions/codeshouldbehave-architecture-review) · [Synthetic PR](https://github.com/SSC-SDE/CodeShouldBehave-Action/pull/1) · [Rendered review screenshot](https://github.com/SSC-SDE/CodeShouldBehave-Action/releases/download/v0.1.0/csb-marketplace-action-review.png)
 
+### Summary on the development branch
+
+The summary leads with build-time and runtime changes and a review question when supported. Expand the perspectives, architecture, or **Coverage and provenance** for detail. A supported early return adds a sequence and input comparison. These describe source paths, not measured execution.
+
+The default link compares the exact commits on GitHub. If you already publish a report, set `report-url` to `https://OWNER.github.io/REPO/reports/${{ github.event.pull_request.head.sha }}/` using the lowercase owner and exact repository name. The Action validates the URL format, not availability. It does not upload or host a report. The v0.1.0 pin above retains the original summary.
+
 ### Scope and runner requirements
 
 - GitHub.com public, same-repository PRs only. Cross-repository forks and private PRs are skipped, not silently passed as reviewed. GitHub can also withhold runs for merge conflicts or pending workflow permissions. Review trigger permissions and protect workflow files in your repository.
 - The comparison is the two exact event snapshots, **not** a merge-base comparison or GitHub's synthetic merge commit. If the base diverged, the result can include changes introduced on the base side that are not present on the PR branch.
 - Verified on standard GitHub-hosted Ubuntu Linux AMD64 (`ubuntu-24.04`) and ARM64 (`ubuntu-24.04-arm`). A compatible **trusted, disposable** Linux self-hosted runner needs Python 3, Git, native architecture, non-root job user and the local Docker Engine socket. It is not separately qualified. No macOS, Windows, GitHub Enterprise Server, remote/rootless Docker or emulated platform support is claimed.
-- Rust static analysis only. RC5 is bounded (150 changed paths, 512 KiB per Git blob plus other engine limits). The Action limits fetch time, object-pack size, engine resources and summary samples. It never asserts runtime behaviour, semantic equivalence or full coverage. Unsupported and unresolved constructs can hide changes.
+- Rust static analysis only. The released v0.1.0 Action uses RC5. The development branch uses RC6 with the existing fetch, engine resource and report size limits. Unsupported and unresolved constructs can hide changes.
 
 ### Privacy and cost
 

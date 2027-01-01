@@ -1,5 +1,9 @@
 # Qualification scope
 
+The development branch pins RC6 index `sha256:a04f547c4e765174ab1142dfe48a46207b607fcb37b335c34f389512c75d3970` (platform digests in `run_review.py`). Hosted qualification below applies to v0.1.0 only.
+
+## Released v0.1.0
+
 This experimental Action uses the published RC5 Rust engine (`34727978fa72bac19cadc61161115e710c9b14d5`), not the hosted Checks-only branch (`bafc8117ba875ec293ba6ea7e575ec8f39160f1a`). The wrapper uses the Checks-only presentation principles (bounded rows, guarded labels, fixed inference language) with the verified RC5 local artifact schema. The root composite supplies metadata and one invocation; the engine runs inside the existing pinned OCI image to avoid an unbounded bare CLI process. A JavaScript Action would add a runtime and dependency bundle without improving this boundary. A Docker-only Action would not give the wrapper the same explicit fetch-then-network-off boundary.
 
 Published OCI index: `sha256:9f8218b1961cc0edfc2318f561b2ab934db32aa6bcf8045cfb2bc36a23283030`.

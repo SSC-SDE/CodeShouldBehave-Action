@@ -1,6 +1,8 @@
-"""GitHub-facing projection of verified RC5 JSON. No generated Markdown is trusted."""
+"""GitHub-facing projection of verified RC6 data. Never trust generated Markdown."""
 
 import re
+
+from presentation import describe, details, trace_for
 
 ROWS = 5
 PATH = re.compile(r"(?:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,39}/){0,6}[A-Za-z0-9_-][A-Za-z0-9_.-]{0,39}")
@@ -15,13 +17,6 @@ OUTCOMES = {
     "PARTIAL_FAILURE": "Partial engine failure · review required",
 }
 DECLARATIONS = frozenset(("signature_changed", "visibility_changed", "declaration_modified", "module_modified"))
-BEHAVIOUR = {
-    "branch_or_loop_syntax_changed": "Branch or loop syntax changed. Check which inputs reach an affected path.",
-    "return_syntax_changed": "A return changed. Verify caller-visible outcomes and early exits.",
-    "error_propagation_syntax_changed": "Error propagation changed. Verify failure paths and cleanup.",
-    "local_call_added": "A statically paired local call was added. Check its effects and failure paths.",
-    "local_call_removed": "A statically paired local call was removed. Check whether its effects are still needed.",
-}
 
 
 def label(value, pattern):
@@ -30,8 +25,14 @@ def label(value, pattern):
 
 def sample(items, fmt):
     rows = sorted(items)
-    text = ", ".join(map(fmt, rows[:ROWS])) or "none detected"
-    return text + (f" (+{len(rows) - ROWS} more)" if len(rows) > ROWS else "")
+    visible = []
+    for row in rows[:ROWS]:
+        item = fmt(row)
+        if sum(map(len, visible)) + len(item) > 1000:
+            break
+        visible.append(item)
+    extra = len(rows) - len(visible)
+    return ", ".join(visible) + (f" (+{extra} more)" if extra else "")
 
 
 def file_label(path):
@@ -48,9 +49,20 @@ def was_observed(side, edge):
     return name in side.get(source, {}).get("calls", ()) and name in side.get(target, {}).get("definitions", ())
 
 
-def render(index, review, canonical, base, head):
+def destination(repository, base, head, url):
+    if not repository:
+        return ""
+    owner, repo = repository.split("/")
+    pages = f"https://{owner.lower()}.github.io/{repo}/"
+    if (len(url) <= 512 and url.startswith(pages)
+            and re.fullmatch(rf"(?:[A-Za-z0-9_-]+/)*{head}/(?:index\.html)?", url[len(pages):])):
+        return f"**[Open interactive report →]({url})**"
+    return f"**[Compare changes on GitHub →](https://github.com/{repository}/compare/{base}..{head})**"
+
+
+def render(index, review, canonical, base, head, repository="", report_url=""):
     if (index["schema"] != "csb-local-review-v1" or review["schema"] != index["schema"]
-            or index["generated_by"] != {"name": "csb", "version": "0.2.0-rc.5"}
+            or index["generated_by"] != {"name": "csb", "version": "0.2.0-rc.6"}
             or canonical["selected_baseline"] != base or canonical["effective_baseline"] != base
             or index["baseline"] != base or review["baseline"] != base
             or any(doc["proposal"] != head for doc in (canonical, index, review))):
@@ -63,8 +75,13 @@ def render(index, review, canonical, base, head):
     for name in COUNTS:
         if type(coverage[name]) is not int or not 0 <= coverage[name] <= 1_000_000:
             raise ValueError("Invalid coverage count")
-    incomplete = index["incomplete"] or outcome not in ("SUCCESS_NO_FINDINGS", "SUCCESS_WITH_FINDINGS")
-    if index["incomplete"] and outcome.startswith("SUCCESS_"):
+    failed = outcome in ("FAILED", "PARTIAL_FAILURE") or coverage["failed"] > 0
+    incomplete = (index["incomplete"] or not coverage["enumeration_complete"]
+                  or any(coverage[k] for k in COUNTS if k != "indexed")
+                  or not outcome.startswith("SUCCESS_"))
+    if failed and outcome != "FAILED":
+        state = OUTCOMES["PARTIAL_FAILURE"]
+    elif incomplete and outcome.startswith("SUCCESS_"):
         state = OUTCOMES["LIMITED"]
     architecture = review["architecture"]
     before, after = (
@@ -83,8 +100,8 @@ def render(index, review, canonical, base, head):
                 status = "added_candidate" if new else "removed_candidate"
         edges[status].append(edge)
     added, removed = after.keys() - before.keys(), before.keys() - after.keys()
-    findings = {row["claim"] for row in canonical["findings"]}
-    declared = {item["path"] for row in canonical["findings"] if row["claim"] in DECLARATIONS
+    findings = [row for row in canonical["findings"] if row.get("classification") == "VERIFIED"]
+    declared = {item["path"] for row in findings if row["claim"] in DECLARATIONS
                 for item in row["evidence"]}
     modified, content_only = [], 0
     for item in before.keys() & after.keys():
@@ -96,49 +113,42 @@ def render(index, review, canonical, base, head):
         else:
             content_only += 1
     observed_edges = len(edges["added"]) + len(edges["removed"])
-    lines = [
-        "## CodeShouldBehave · Architecture review", "", f"**{state}.**", "",
-        "Advisory static Rust review. No application code was built or run.", "",
-        f"Base `{base}` → PR head `{head}` (exact snapshots; not a merge-base diff).", "",
-        "### Architecture changes", "", "| Before: base snapshot | After: PR head snapshot |",
-        "| --- | --- |",
-        f"| {len(before)} observed components | {len(after)} observed components |",
-        f"| {sample(before, file_label)} | {sample(after, file_label)} |", "",
-        f"- **Added{' candidates' if incomplete else ''} ({len(added)}):** {sample(added, file_label)}",
-        f"- **Removed{' candidates' if incomplete else ''} ({len(removed)}):** {sample(removed, file_label)}",
-        f"- **Modified ({len(modified)}):** {sample(modified, file_label)}",
-        f"- **Other content edits:** {content_only} files with no observed component shape change.", "",
-        "### Dependency changes", "",
-        f"- **Added relations ({len(edges['added'])}):** {sample(edges['added'], relationship)}",
-        f"- **Removed relations ({len(edges['removed'])}):** {sample(edges['removed'], relationship)}",
-        f"- **Added candidates ({len(edges['added_candidate'])}):** {sample(edges['added_candidate'], relationship)}",
-        f"- **Removed candidates ({len(edges['removed_candidate'])}):** {sample(edges['removed_candidate'], relationship)}",
-        f"- **Other uncertain relations ({len(edges['unknown'])}):** {sample(edges['unknown'], relationship)}",
-        f"- **Retained relations:** {len(edges['retained'])}. Static name matches are not verified runtime calls.",
-        "", "### Behavioural implications · inferred, not runtime-verified", "",
-    ]
-    behaviour = [text for claim, text in BEHAVIOUR.items() if claim in findings]
-    if observed_edges:
-        behaviour.append("The observed connections changed. Check whether ordering and error handling still match expectations.")
-    if not behaviour:
-        behaviour.append("No supported behavioural change was identified. This does not establish equivalent behaviour.")
-    lines.extend(f"- {text}" for text in behaviour)
-    lines.extend(("", "### Architectural risks", ""))
-    risks = []
-    if findings & DECLARATIONS:
-        risks.append("Declared structure or interfaces changed. Check compatibility for affected callers.")
-    if observed_edges or any(edges[k] for k in ("added_candidate", "removed_candidate", "unknown")):
-        risks.append("Changed or uncertain static coupling. Verify dependency direction, ordering and failure behaviour manually.")
+    count = len(review["files"])
+    unit = "file" if count == 1 else "files"
+    parts = [f"**CodeShouldBehave · {count:,} changed {unit} in scope**"]
     if incomplete:
-        risks.append("Coverage gaps can hide additional changes; review unsupported, unresolved or failed areas manually.")
-    lines.extend(f"- {text}" for text in (risks or ["No high-signal architectural risk was identified in this bounded projection."]))
-    lines.extend(("", "### Analysis coverage", "",
-                  "- " + " · ".join(f"{coverage[name]} {name}" for name in COUNTS) + ".",
-                  f"- Enumeration {'complete within RC5 scope' if coverage['enumeration_complete'] else 'incomplete'}.",
-                  "- Samples show at most five items per row. Source excerpts, patches and commit messages are not published.",
-                  "- Rust static evidence only. Runtime calls, infrastructure, cross-language behaviour and semantic equivalence are not verified.",
-                  "- Engine: CodeShouldBehave `v0.2.0-rc.5`.", ""))
-    text = "\n".join(lines)
+        parts.append(f"> **{state}.**")
+    if outcome not in ("FAILED", "UNSUPPORTED"):
+        trace = trace_for(index.get("guard_record", ""), findings)
+        uncertain = any(edges[k] for k in ("unknown", "added_candidate", "removed_candidate"))
+        unknown = any(row.get("classification") == "UNKNOWN" for row in canonical["findings"])
+        parts.extend(describe(findings, trace, incomplete or uncertain or unknown, observed_edges))
+        changes = []
+        for name, rows in (("Added", added), ("Removed", removed), ("Modified", modified)):
+            if rows:
+                suffix = " candidates" if incomplete and name != "Modified" else ""
+                changes.append(f"- **{name}{suffix} ({len(rows)}):** {sample(rows, file_label)}")
+        for status, name in (("added", "Added relations"), ("removed", "Removed relations"),
+                             ("added_candidate", "Added candidates"), ("removed_candidate", "Removed candidates"),
+                             ("unknown", "Unresolved relations")):
+            if edges[status]:
+                changes.append(f"- **{name} ({len(edges[status])}):** {sample(edges[status], relationship)}")
+        if content_only:
+            changes.append(f"- Other content edits: {content_only}")
+        if changes:
+            if observed_edges or uncertain:
+                changes.append("\nStatic name matches do not establish runtime calls.")
+            parts.append(details("Architecture changes", "\n".join(changes)))
+    counts = " · ".join(f"{coverage[k]:,} {k}" for k in COUNTS if coverage[k] or k == "indexed")
+    enumeration = "complete within scope" if coverage["enumeration_complete"] else "incomplete"
+    parts.append(details("Coverage and provenance",
+                         f"{state}. {counts}. Enumeration: {enumeration}.\n\n"
+                         f"Base `{base}` → head `{head}` (exact snapshots).\n\n"
+                         "Static Rust analysis · `v0.2.0-rc.6`. No compilation or runtime measurements."))
+    if not failed and outcome != "UNSUPPORTED":
+        parts.append(destination(repository, base, head, report_url))
+    parts.append("*Made for humans by humans with love.*")
+    text = "\n\n".join(filter(None, parts)) + "\n"
     if len(text.encode("utf-8")) > 16 * 1024:
         raise ValueError("Summary overflow")
-    return text, outcome in ("FAILED", "PARTIAL_FAILURE") or coverage["failed"] > 0
+    return text, failed
