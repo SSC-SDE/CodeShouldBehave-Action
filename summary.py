@@ -60,6 +60,29 @@ def destination(repository, base, head, url):
     return f"**[Compare changes on GitHub →](https://github.com/{repository}/compare/{base}..{head})**"
 
 
+def coverage_limits(review, canonical):
+    # The published RC6 index does not capture every comparison limitation.
+    # Never interpolate the original messages: they can contain private data.
+    if type(canonical["truncated"]) is not bool or not isinstance(review["files"], list):
+        raise ValueError("Invalid review metadata")
+    warnings = review["warnings"]
+    if not isinstance(warnings, list):
+        raise ValueError("Invalid comparison warnings")
+    noted = 0
+    for file in review["files"]:
+        if not isinstance(file["notes"], list):
+            raise ValueError("Invalid file notes")
+        noted += bool(file["notes"])
+    limits = []
+    if warnings:
+        limits.append(f"Comparison warnings: {len(warnings):,}.")
+    if noted:
+        limits.append(f"Files with review notes: {noted:,}.")
+    if canonical["truncated"]:
+        limits.append("Finding limit reached.")
+    return " ".join(limits)
+
+
 def render(index, review, canonical, base, head, repository="", report_url=""):
     if (index["schema"] != "csb-local-review-v1" or review["schema"] != index["schema"]
             or index["generated_by"] != {"name": "csb", "version": "0.2.0-rc.6"}
@@ -76,7 +99,8 @@ def render(index, review, canonical, base, head, repository="", report_url=""):
         if type(coverage[name]) is not int or not 0 <= coverage[name] <= 1_000_000:
             raise ValueError("Invalid coverage count")
     failed = outcome in ("FAILED", "PARTIAL_FAILURE") or coverage["failed"] > 0
-    incomplete = (index["incomplete"] or not coverage["enumeration_complete"]
+    limits = coverage_limits(review, canonical)
+    incomplete = (index["incomplete"] or bool(limits) or not coverage["enumeration_complete"]
                   or any(coverage[k] for k in COUNTS if k != "indexed")
                   or not outcome.startswith("SUCCESS_"))
     if failed and outcome != "FAILED":
@@ -143,7 +167,8 @@ def render(index, review, canonical, base, head, repository="", report_url=""):
     counts = " · ".join(f"{coverage[k]:,} {k}" for k in COUNTS if coverage[k] or k == "indexed")
     enumeration = "complete within scope" if coverage["enumeration_complete"] else "incomplete"
     parts.append(details("Coverage and provenance",
-                         f"{state}. {counts}. Enumeration: {enumeration}.\n\n"
+                         f"{state}. {counts}. Enumeration: {enumeration}."
+                         + (f" {limits}" if limits else "") + "\n\n"
                          f"Base `{base}` → head `{head}` (exact snapshots).\n\n"
                          "Static Rust analysis · `v0.2.0-rc.6`. No compilation or runtime measurements."))
     if not failed and outcome != "UNSUPPORTED":

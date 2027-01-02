@@ -27,14 +27,14 @@ def documents(base=BASE, head=HEAD, *, outcome="SUCCESS_WITH_FINDINGS", incomple
              "baseline": base, "proposal": head, "incomplete": incomplete,
              "coverage": {**dict.fromkeys(("indexed", "failed", "excluded", "deferred", "unsupported"), 0),
                           "indexed": 3, "enumeration_complete": True}}
-    review = {"schema": index["schema"], "baseline": base, "proposal": head,
-              "files": [{"path": poison, "notes": ["untouched-secret-sentinel"]}], "architecture": {
+    review = {"schema": index["schema"], "baseline": base, "proposal": head, "warnings": [],
+              "files": [{"path": poison, "notes": []}], "architecture": {
                   "before": [{"path": "core.rs", "oid": "a"}, {"path": "old.rs", "oid": "b"}],
                   "after": [{"path": "core.rs", "oid": "c"}, {"path": "new.rs", "oid": "d"},
                             {"path": poison, "oid": "e"}],
                   "edges": [{"from": "core.rs", "to": "old.rs", "status": "removed", "name": "old"},
                             {"from": "core.rs", "to": "new.rs", "status": "added", "name": "new"}]}}
-    canonical = {"selected_baseline": base, "effective_baseline": base, "proposal": head,
+    canonical = {"selected_baseline": base, "effective_baseline": base, "proposal": head, "truncated": False,
                  "outcome": outcome, "findings": [{"claim": "branch_or_loop_syntax_changed", "classification": "VERIFIED",
                                                    "evidence": [{"path": poison}]},
                                                   {"claim": "signature_changed", "classification": "VERIFIED",
@@ -84,6 +84,28 @@ class ReviewTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
         with self.assertRaises(ValueError):
             render(*documents(), BASE, UPDATED)
+
+    def test_incomplete_evidence_overrides_success_without_exposing_messages(self):
+        for key, value, expected in (
+            ("warnings", ["untouched-secret-sentinel"], "Comparison warnings: 1"),
+            ("notes", ["patch omitted: untouched-secret-sentinel"], "Files with review notes: 1"),
+            ("truncated", True, "Finding limit reached"),
+        ):
+            with self.subTest(key=key):
+                index, review, canonical = documents(outcome="SUCCESS_NO_FINDINGS")
+                canonical["findings"] = []
+                review["architecture"].update(before=[], after=[], edges=[])
+                target = {"warnings": review, "notes": review["files"][0], "truncated": canonical}[key]
+                target[key] = value
+                text, failed = render(index, review, canonical, BASE, HEAD)
+                self.assertFalse(failed)
+                self.assertIn("Incomplete coverage", text.split("<details>")[0])
+                self.assertIn(expected, text)
+                self.assertNotIn("No change detected", text)
+                self.assertNotIn("untouched-secret-sentinel", text)
+                target[key] = "false"
+                with self.assertRaises(ValueError):
+                    render(index, review, canonical, BASE, HEAD)
 
     def test_one_sided_static_evidence_stays_a_candidate(self):
         docs = documents(incomplete=True)
