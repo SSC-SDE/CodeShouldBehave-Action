@@ -30,7 +30,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
-      - uses: SSC-SDE/CodeShouldBehave-Action@e325e73e8d85a17cb389639cfbbadd535558ce59
+      - uses: SSC-SDE/CodeShouldBehave-Action@0c0d4874f857f40a31e90ce2937b7bbe32ac966d
       - name: Verify no residual source temporary storage
         if: always()
         shell: bash
