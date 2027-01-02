@@ -2,6 +2,8 @@
 
 Review architectural changes in Rust pull requests directly in GitHub. See before/after components, changed static dependencies, inferred behavioural implications, risks and analysis gaps in the workflow summary. The Action is experimental; it does not build or run your code, authorize merges, or provide an independent accuracy or security certification.
 
+On this development branch, comparison warnings, file notes (including omitted patches) and truncated findings mark coverage incomplete even if indexing succeeded. **Coverage and provenance** shows counts or a finding-limit notice, not raw messages. The released version below is unchanged.
+
 ## Install
 
 Save as `.github/workflows/architecture-review.yml` in a **public** GitHub.com repository. The example pins [v0.2.1](https://github.com/SSC-SDE/CodeShouldBehave-Action/releases/tag/v0.2.1) by full commit.
