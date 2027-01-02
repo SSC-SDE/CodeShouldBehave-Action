@@ -110,7 +110,7 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(failed)
         self.assertNotIn("**Modified", text)
         self.assertIn("Other content edits: 1", text)
-        self.assertNotIn("### Review focus", text)
+        self.assertNotIn("Review first:", text)
         self.assertNotIn("compatibility", text)
 
     def test_no_change_unsupported_incomplete_and_failure_are_distinct(self):
@@ -127,7 +127,7 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(failed, code)
             self.assertEqual("No change detected" in text, outcome == "SUCCESS_NO_FINDINGS")
 
-    def test_guard_details_are_collapsed_and_pinned_to_verified_symbols(self):
+    def test_guard_sequence_is_visible_and_pinned_to_verified_symbols(self):
         docs = documents(incomplete=True)
         record = ("<div class='trace' data-entry='submit' data-target='save' data-condition='!valid(x)' "
                   "data-exit='Err(Blank)' data-blank='true' data-old='()' data-new='Ok(())' data-receiver=''>")
@@ -141,7 +141,20 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(text.count("<details>"), text.count("</details>"))
         self.assertNotIn("<details open", text)
         self.assertIn("\n\n```mermaid\nsequenceDiagram", text)
-        self.assertIn("\n```\n\n</details>", text)
+        visible, extra = text.split("<details>", 1)
+        self.assertLess(visible.index("Review first:"), visible.index("```mermaid"))
+        self.assertLess(visible.index("\n```\n"), visible.index("**Build time**"))
+        self.assertIn("**Runtime**", visible)
+        self.assertIn("Compare inputs", extra)
+        self.assertIn("**Optimistic:**", extra)
+        self.assertIn("**Pessimistic:**", extra)
+        self.assertNotIn("S->>T", visible.split("After · Same input")[1])
+        docs[0]["guard_record"] = record.replace("data-blank='true'", "data-blank='false'").replace("Err(Blank)", "false")
+        generic, _ = render(*docs, BASE, HEAD)
+        self.assertIn("can now skip `save`", generic)
+        self.assertIn("Return early", generic)
+        self.assertNotIn("Blank", generic)
+        self.assertNotIn("Result", generic)
         self.assertIn("Nonblank input", text)
         self.assertNotIn("!valid(x)", text)
         for unsafe in ("save\nend", "save`@org", "save;click", "save</details>"):

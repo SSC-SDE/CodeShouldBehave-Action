@@ -66,21 +66,17 @@ sequenceDiagram
     participant C as Caller
     participant S as Service
     participant T as Target
-    Note over C,T: Before
-    C->>S: Call {entry}
-    S->>T: Call {target}
-    Note over C,T: After
-    C->>S: Call {entry}
-    alt {stop}
-        S-->>C: {response}
-    else {proceed}
-        S->>T: Call {target}
-    end
+    Note over C,T: Before · {'Blank input' if blank else 'Same input'}
+    C->>S: {entry}
+    S->>T: {target}
+    Note over C,T: After · Same input
+    C->>S: {entry}
+    S-->>C: {response}
 ```'''
     table = (f'| Input | Before | After |\n| --- | --- | --- |\n'
              f'| {stop} | Calls `{target}` | Returns before `{target}` |\n'
              f'| {proceed} | Calls `{target}` | Calls `{target}` after the check |')
-    return [details('Before and after · Sequence diagram', diagram), details('Behaviour by input', table)]
+    return diagram, details('Compare inputs', table)
 
 
 def describe(findings, trace, incomplete, relations):
@@ -112,26 +108,37 @@ def describe(findings, trace, incomplete, relations):
         runtime = ('Not determined', title)
     if trace:
         entry, target, blank, result = trace
-        title = (f'Blank input no longer reaches `{target}`' if blank else f'`{entry}` adds a check before `{target}`')
-        lead = (f'Previously, `{entry}` called `{target}` without this check. '
-                + ('It now checks for empty or whitespace-only input.' if blank else 'It can now return early.'))
+        title = (f'Blank input no longer reaches `{target}`' if blank
+                 else f'`{entry}` can now skip `{target}`')
         signatures = sum(f['claim'] == 'signature_changed' for f in findings)
         if signatures > 1:
-            lead = f'{signatures:,} signature changes detected. One example: ' + lead
-        build = ('Changed', f'`{entry}` now returns a `Result`' if result else f'The signature of `{entry}` changed')
-        runtime = ('Changed', f'`{entry}` can return an error before `{target}`' if result
-                   else f'`{entry}` can return before calling `{target}`')
-        questions = (f'Could a caller report success when `{target}` was skipped?',
+            lead = f'One example from {signatures:,} signature changes.'
+        build = ('Changed', f'`{entry}` now returns a `Result` instead of `()`' if result
+                 else f'The signature of `{entry}` changed')
+        exit_path = 'returns an error' if result else 'returns early'
+        runtime = ('Changed', f'Nonblank input still reaches `{target}`. Blank or whitespace-only input {exit_path}'
+                   if blank else f'`{entry}` can return before `{target}`. The continuation path still calls it')
+        questions = (f'Could a caller report success when `{entry}` {exit_path}?',
                      f'Does {"nonblank input" if blank else "the continuation path"} still reach `{target}` exactly once?',
                      f'Could a caller ignore the result of `{entry}` and assume `{target}` ran?')
     elif not (build_claim or flow_claim or relations) and findings:
         title = 'Review the source changes'
         build = runtime = ('Not determined', 'No comparable execution or interface evidence')
-    parts = [f'## {title}', lead, '| Review area | Status | What changed |\n| --- | --- | --- |\n'
-             f'| **Build time** | {build[0]} | {build[1]} |\n| **Runtime** | {runtime[0]} | {runtime[1]} |']
+    parts = [f'## {title}']
     if questions:
-        parts.extend(['### Review focus', f'> {questions[0]}', details('Optimistic perspective', questions[1]),
-                      details('Pessimistic perspective', questions[2])])
+        parts.append(f'**Review first:** {questions[0]}')
     if trace:
-        parts.extend(sequence(trace))
+        diagram, inputs = sequence(trace)
+        parts.append(diagram)
+    parts.append(lead)
+    lines = []
+    for area, (status, change) in (('Build time', build), ('Runtime', runtime)):
+        message = change if status == 'Changed' else f'{status}: {change}'
+        lines.append(f'**{area}** · {message}.')
+    parts.append('  \n'.join(lines))
+    if trace:
+        parts.append(inputs)
+    if questions:
+        parts.append(details('Optimistic and pessimistic perspectives',
+                             f'**Optimistic:** {questions[1]}\n\n**Pessimistic:** {questions[2]}'))
     return parts

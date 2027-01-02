@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Lead with the behaviour change and a review question. Show supported before/after sequences inline, followed by build-time and runtime consequences.
+- Keep coverage warnings visible. Expand input comparisons, paired perspectives, architecture and provenance on demand. No engine or permission changes.
+
 ## 0.2.0
 
 - Lead with build-time and runtime changes and a review question. Expand perspectives, supported before/after sequences, architecture and coverage as needed.

@@ -29,7 +29,7 @@ Open the PR's **Checks** tab, select the architecture review workflow, then open
 
 ### Reading the summary
 
-The summary leads with build-time and runtime changes and a review question when supported. Expand the perspectives, architecture, or **Coverage and provenance** for detail. A supported early return adds a sequence and input comparison. These describe source paths, not measured execution.
+Start with **Review first**. For a verified early return, the before/after diagram shows which call the new path skips. Read the build-time and runtime consequences below it. Expand **Compare inputs**, the paired perspectives, architecture or **Coverage and provenance** for detail. Diagrams describe source paths, not measured execution. Changes without a supported sequence use text.
 
 The default link compares the exact commits on GitHub. If you already publish a report, set `report-url` to `https://OWNER.github.io/REPO/reports/${{ github.event.pull_request.head.sha }}/` using the lowercase owner and exact repository name. The Action validates the URL format, not availability. It does not upload or host a report.
 

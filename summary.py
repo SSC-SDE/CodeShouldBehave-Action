@@ -115,9 +115,10 @@ def render(index, review, canonical, base, head, repository="", report_url=""):
     observed_edges = len(edges["added"]) + len(edges["removed"])
     count = len(review["files"])
     unit = "file" if count == 1 else "files"
-    parts = [f"**CodeShouldBehave · {count:,} changed {unit} in scope**"]
+    header = f"**CodeShouldBehave** · {count:,} changed {unit} in scope"
     if incomplete:
-        parts.append(f"> **{state}.**")
+        header += f" · **{state}**"
+    parts = [header]
     if outcome not in ("FAILED", "UNSUPPORTED"):
         trace = trace_for(index.get("guard_record", ""), findings)
         uncertain = any(edges[k] for k in ("unknown", "added_candidate", "removed_candidate"))
