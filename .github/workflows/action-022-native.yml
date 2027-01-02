@@ -1,0 +1,47 @@
+name: Action 0.2.2 native qualification
+on:
+  push:
+    branches: [qa/action-022-native]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository == 'SSC-SDE/CodeShouldBehave-Action' && !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 282a1056e8b90c47b6cb8ec865133922493db9c2
+          persist-credentials: false
+      - name: Test the exact release candidate
+        run: |
+          test "$(git rev-parse HEAD)" = 282a1056e8b90c47b6cb8ec865133922493db9c2
+          uname -m
+          python3 -B -m unittest discover -s tests -v
+          sha256sum action.yml run_review.py presentation.py summary.py LICENSE
+      - name: Replay the public PR 4 guard fixture through the candidate entrypoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=78c09edc68809084946750d667e6d25283a85aff
+          head=5e96aa5c4dd9a4496e838e07e0b7a098c4995dad
+          jq -n --arg base "$base" --arg head "$head" --arg name "$GITHUB_REPOSITORY" \
+            '{id:1512358701,private:false,full_name:$name} as $repo | {action:"opened",repository:$repo,pull_request:{base:{repo:$repo,sha:$base},head:{repo:$repo,sha:$head}}}' > "$RUNNER_TEMP/event.json"
+          GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$RUNNER_TEMP/event.json" CSB_REPORT_URL='' /usr/bin/python3 -IB "$PWD/run_review.py"
+          for token in "$base" "$head" 'sequenceDiagram' 'Review first:' 'Build time' 'Runtime' 'Coverage and provenance'; do
+            grep -Fq "$token" "$GITHUB_STEP_SUMMARY"
+          done
+          test "$(wc -c < "$GITHUB_STEP_SUMMARY")" -le 16384
+      - name: Check temporary data cleanup
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          roots=(/tmp/csb-action-*)
+          test "${#roots[@]}" -eq 0
+          test -z "$(docker ps -aq --filter 'name=^csb-review-')"
