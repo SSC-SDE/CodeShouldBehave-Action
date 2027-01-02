@@ -2,7 +2,7 @@
 
 Review architectural changes in Rust pull requests directly in GitHub. See before/after components, changed static dependencies, inferred behavioural implications, risks and analysis gaps in the workflow summary. The Action is experimental; it does not build or run your code, authorize merges, or provide an independent accuracy or security certification.
 
-On this development branch, comparison warnings, file notes (including omitted patches) and truncated findings mark coverage incomplete even if indexing succeeded. **Coverage and provenance** shows counts or a finding-limit notice, not raw messages. The released version below is unchanged.
+The **v0.2.2 candidate** marks coverage incomplete for comparison warnings, file notes (including omitted patches) and truncated findings, even if indexing succeeded. **Coverage and provenance** shows counts or a finding-limit notice, not raw messages. The installation example below still pins the published release.
 
 ## Install
 
@@ -40,7 +40,7 @@ The default link compares the exact commits on GitHub. If you already publish a 
 - GitHub.com public, same-repository PRs only. Cross-repository forks and private PRs are skipped, not silently passed as reviewed. GitHub can also withhold runs for merge conflicts or pending workflow permissions. Review trigger permissions and protect workflow files in your repository.
 - The comparison is the two exact event snapshots, **not** a merge-base comparison or GitHub's synthetic merge commit. If the base diverged, the result can include changes introduced on the base side that are not present on the PR branch.
 - Verified on standard GitHub-hosted Ubuntu Linux AMD64 (`ubuntu-24.04`) and ARM64 (`ubuntu-24.04-arm`). A compatible **trusted, disposable** Linux self-hosted runner needs Python 3, Git, native architecture, non-root job user and the local Docker Engine socket. It is not separately qualified. No macOS, Windows, GitHub Enterprise Server, remote/rootless Docker or emulated platform support is claimed.
-- Rust static analysis only. The v0.2.1 Action uses RC6 with bounded fetch, engine resources and report size. Unsupported and unresolved constructs can hide changes.
+- Rust static analysis only. Both v0.2.1 and the v0.2.2 candidate use RC6 with bounded fetch, engine resources and report size. Unsupported and unresolved constructs can hide changes.
 
 ### Privacy and cost
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 (candidate)
+
+- Report incomplete coverage when RC6 records comparison warnings, file notes or truncated findings. Show counts rather than private messages.
+- Keep the same RC6 platform digests, workflow permissions and advisory behaviour. Engine failures still fail the step.
+
 ## 0.2.1
 
 - Lead with the behaviour change and a review question. Show supported before/after sequences inline, followed by build-time and runtime consequences.
