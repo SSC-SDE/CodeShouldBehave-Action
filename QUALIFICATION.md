@@ -1,6 +1,8 @@
 # Qualification scope
 
-The development branch pins RC6 index `sha256:a04f547c4e765174ab1142dfe48a46207b607fcb37b335c34f389512c75d3970` (platform digests in `run_review.py`). Hosted qualification below applies to v0.1.0 only.
+## Released v0.2.1
+
+[Hosted qualification](https://github.com/SSC-SDE/CodeShouldBehave-Action/actions/runs/53285322272) passed on Linux AMD64 and ARM64 for `0c0d4874f857f40a31e90ce2937b7bbe32ac966d`. Both GitHub summaries rendered the inline sequence. The [synthetic comparison](https://github.com/SSC-SDE/CodeShouldBehave-Action/pull/4/files) exercises an early return before a direct call. The engine is unchanged: RC6 index `sha256:a04f547c4e765174ab1142dfe48a46207b607fcb37b335c34f389512c75d3970` (platform digests in `run_review.py`).
 
 ## Released v0.1.0
 
